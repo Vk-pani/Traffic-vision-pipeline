@@ -9,7 +9,7 @@ class VehicleTracker:
             track_activation_threshold=0.25,
             high_conf_det_threshold=0.25,
             minimum_consecutive_frames=2,
-            lost_track_buffer=30
+            lost_track_buffer=60
         )
 
     def update(self, detections):
