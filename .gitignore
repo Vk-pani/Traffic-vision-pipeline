@@ -23,7 +23,7 @@ kaggle.json
 # *.pt
 # *.pth
 # *.onnx
-
+weights/easyocr
 # Generated outputs
 outputs/
 runs/
