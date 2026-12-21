@@ -25,8 +25,8 @@ kaggle.json
 # *.onnx
 
 # Generated outputs
-# outputs/
-# runs/
+outputs/
+runs/
 
 # Jupyter notebook checkpoints
 .ipynb_checkpoints/
