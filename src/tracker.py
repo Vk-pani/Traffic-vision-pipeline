@@ -6,9 +6,9 @@ class VehicleTracker:
     def __init__(self,fps):
         self.tracker = ByteTrackTracker(
             frame_rate=fps,
-            track_activation_threshold=0.25,
-            high_conf_det_threshold=0.25,
-            minimum_consecutive_frames=2,
+            track_activation_threshold=0.35,
+            high_conf_det_threshold=0.35,
+            minimum_consecutive_frames=3,
             lost_track_buffer=60
         )
 
