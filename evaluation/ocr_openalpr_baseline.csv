@@ -1,0 +1,2 @@
+readable_plates,unreadable_plates,exact_match_accuracy,character_error_rate,recognition_rate
+100,0,0.08,1.0562,1.0

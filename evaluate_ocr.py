@@ -3,32 +3,43 @@ import csv
 import re
 import random
 import sys
+import shutil
 
 from pathlib import Path
 from src.vehicle_roi import extract_roi
 
 
-output_dir = Path("outputs/ocr_evaluation")
-dataset = Path("data/evaluation/plates/test")
+indian_dataset = Path("data/evaluation/plates/test")
+us_dataset = Path("data/evaluation/ocr")
+
+indian_output = Path("outputs/ocr_evaluation")
+us_output = Path("outputs/ocr_evaluation_us")
+
+
+def normalize(text):
+
+    return re.sub(r"[^A-Z0-9]", "", text.upper())
 
 
 def prepare():
 
-    output_dir.mkdir(parents=True, exist_ok=True)
+    indian_output.mkdir(parents=True, exist_ok=True)
 
-    annotation_path = output_dir / "ground_truth.csv"
+    annotation_path = indian_output / "ground_truth.csv"
 
     if annotation_path.exists():
         raise IOError("Ground truth file already exists")
 
     candidates = []
 
-    for image in sorted((dataset / "images").iterdir()):
+    for image in sorted((indian_dataset / "images").iterdir()):
 
         if image.suffix.lower() not in [".jpg", ".jpeg", ".png"]:
             continue
 
-        label_path = dataset / "labels" / f"{image.stem}.txt"
+        label_path = (
+            indian_dataset / "labels" / f"{image.stem}.txt"
+        )
 
         if not label_path.exists():
             continue
@@ -37,6 +48,9 @@ def prepare():
 
             if line.strip():
                 candidates.append((image, line))
+
+    if not candidates:
+        raise ValueError("No Indian plate annotations found")
 
     selected = random.Random(42).sample(
         candidates, min(20, len(candidates))
@@ -90,7 +104,8 @@ def prepare():
 
         filename = f"plate_{idx + 1:03d}.png"
 
-        if cv2.imwrite(str(output_dir / filename), roi):
+        if cv2.imwrite(str(indian_output / filename), roi):
+
             rows.append([filename, "", ""])
 
     with open(annotation_path, "w", newline="") as f:
@@ -99,12 +114,69 @@ def prepare():
         writer.writerow(["image", "ground_truth", "status"])
         writer.writerows(rows)
 
-    print(f"Prepared {len(rows)} plate crops")
+    print(f"Prepared {len(rows)} Indian plate crops")
 
 
-def normalize(text):
+def prepare_openalpr():
 
-    return re.sub(r"[^A-Z0-9]", "", text.upper())
+    us_output.mkdir(parents=True, exist_ok=True)
+
+    candidates = []
+
+    with open(us_dataset / "groundtruth.csv",
+              encoding="utf-8-sig") as f:
+
+        for row in csv.reader(f):
+
+            if not row:
+                continue
+
+            if len(row) != 3:
+                raise ValueError("Unsupported OpenALPR annotation")
+
+            filename, state, plate_text = row
+
+            filename = filename.strip()
+            plate_text = normalize(plate_text)
+
+            image_path = us_dataset / "usimages" / filename
+
+            if image_path.exists() and plate_text:
+
+                candidates.append(
+                    (image_path, plate_text)
+                )
+
+    if not candidates:
+        raise ValueError("No valid OpenALPR samples found")
+
+    selected = random.Random(42).sample(
+        candidates, min(100, len(candidates))
+    )
+
+    rows = []
+
+    for image_path, plate_text in selected:
+
+        shutil.copy2(
+            image_path,
+            us_output / image_path.name
+        )
+
+        rows.append([
+            image_path.name,
+            plate_text,
+            "readable"
+        ])
+
+    with open(us_output / "ground_truth.csv",
+              "w", newline="") as f:
+
+        writer = csv.writer(f)
+        writer.writerow(["image", "ground_truth", "status"])
+        writer.writerows(rows)
+
+    print(f"Prepared {len(rows)} OpenALPR plate crops")
 
 
 def edit_distance(a, b):
@@ -128,7 +200,7 @@ def edit_distance(a, b):
     return previous[-1]
 
 
-def evaluate():
+def evaluate(output_dir):
 
     import torch
     from src.ocr import PlateOCR
@@ -157,9 +229,16 @@ def evaluate():
             gt = normalize(row["ground_truth"])
 
             if status != "readable" or not gt:
-                raise ValueError("Incomplete manual annotation")
+                raise ValueError("Incomplete annotation")
 
-            roi = cv2.imread(str(output_dir / row["image"]))
+            roi = cv2.imread(
+                str(output_dir / row["image"])
+            )
+
+            if roi is None:
+                raise IOError(
+                    f"Unable to read {row['image']}"
+                )
 
             results = ocr.read(roi)
 
@@ -191,6 +270,9 @@ def evaluate():
                 "edit_distance": distance
             })
 
+            if total % 10 == 0:
+                print(f"Evaluated {total} plate crops")
+
     if total == 0:
         raise ValueError("No readable annotated plates")
 
@@ -202,13 +284,18 @@ def evaluate():
         "recognition_rate": round(recognized / total, 4)
     }
 
-    with open(output_dir / "ocr_metrics.csv", "w", newline="") as f:
+    with open(output_dir / "ocr_metrics.csv",
+              "w", newline="") as f:
 
-        writer = csv.DictWriter(f, fieldnames=metrics.keys())
+        writer = csv.DictWriter(
+            f, fieldnames=metrics.keys()
+        )
+
         writer.writeheader()
         writer.writerow(metrics)
 
-    with open(output_dir / "ocr_predictions.csv", "w", newline="") as f:
+    with open(output_dir / "ocr_predictions.csv",
+              "w", newline="") as f:
 
         writer = csv.DictWriter(
             f, fieldnames=predictions[0].keys()
@@ -219,17 +306,25 @@ def evaluate():
 
     print(metrics)
 
+    print(f"Results saved to: {output_dir}")
+
 
 if __name__ == "__main__":
 
     if len(sys.argv) != 2:
-        raise ValueError("Specify prepare or evaluate")
+        raise ValueError("Specify evaluation mode")
 
     if sys.argv[1] == "prepare":
         prepare()
 
     elif sys.argv[1] == "evaluate":
-        evaluate()
+        evaluate(indian_output)
+
+    elif sys.argv[1] == "prepare-us":
+        prepare_openalpr()
+
+    elif sys.argv[1] == "evaluate-us":
+        evaluate(us_output)
 
     else:
-        raise ValueError("Invalid mode")
+        raise ValueError("Invalid evaluation mode")
